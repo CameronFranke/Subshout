@@ -24,6 +24,7 @@ final class RecordingController: ObservableObject {
 
     @Published private(set) var state: State = .idle
     @Published private(set) var lastTranscript: String = ""
+    @Published private(set) var microphoneNotice: String?
     @Published private(set) var daemonReady: Bool = false
 
     /// True once the global hotkey tap is alive and the required macOS privacy
@@ -200,7 +201,10 @@ final class RecordingController: ObservableObject {
                     return
                 }
                 do {
-                    try self.recorder.start()
+                    self.microphoneNotice = nil
+                    self.microphoneNotice = try self.recorder.start(
+                        preferredMicrophoneID: self.settings.microphoneID
+                    )
                     self.recordingStartedAt = Date()
                     self.state = .recording
                     self.pill.show()
@@ -246,14 +250,15 @@ final class RecordingController: ObservableObject {
                 )
                 await MainActor.run {
                     guard let self = self else { return }
-                    self.lastTranscript = result.text
+                    let text = Vocabulary.apply(vocabulary, to: result.text)
+                    self.lastTranscript = text
                     self.state = .idle
-                    if !result.text.isEmpty {
+                    if !text.isEmpty {
                         if weAreFront {
-                            Pasteboard.copy(result.text)
+                            Pasteboard.copy(text)
                             self.log.info("active app is subshout; copy-only")
                         } else {
-                            Pasteboard.copyAndPaste(result.text)
+                            Pasteboard.copyAndPaste(text)
                         }
                     }
                     self.log.info(

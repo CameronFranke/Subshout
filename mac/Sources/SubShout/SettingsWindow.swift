@@ -1,7 +1,8 @@
 import AppKit
+import AVFoundation
 import SwiftUI
+import UniformTypeIdentifiers
 
-/// SwiftUI Settings UI.  Tabs: Hotkey, Model, Vocabulary, Sounds, About.
 struct SettingsView: View {
     @EnvironmentObject var controller: RecordingController
     @ObservedObject private var settings: AppSettings
@@ -13,6 +14,9 @@ struct SettingsView: View {
     var body: some View {
         TabView {
             HotkeyTab().tabItem { Label("Hotkey", systemImage: "command") }
+                .environmentObject(settings)
+                .environmentObject(controller)
+            MicrophoneTab().tabItem { Label("Microphone", systemImage: "mic") }
                 .environmentObject(settings)
                 .environmentObject(controller)
             ModelTab().tabItem { Label("Model", systemImage: "cpu") }
@@ -244,6 +248,68 @@ private struct HotkeyRecorderField: View {
     }
 }
 
+// MARK: - Microphone
+
+private struct MicrophoneTab: View {
+    @EnvironmentObject var settings: AppSettings
+    @EnvironmentObject var controller: RecordingController
+    @State private var devices: [AVCaptureDevice] = []
+    @State private var defaultName = "Unavailable"
+
+    private var preferredDeviceMissing: Bool {
+        !settings.microphoneID.isEmpty && !devices.contains { $0.uniqueID == settings.microphoneID }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            Text("Recording microphone").font(.headline)
+            Picker("Microphone", selection: $settings.microphoneID) {
+                Text("System Default (\(defaultName))").tag("")
+                ForEach(devices, id: \.uniqueID) { device in
+                    Text(device.localizedName).tag(device.uniqueID)
+                }
+                if preferredDeviceMissing {
+                    Text("Saved microphone (unavailable)").tag(settings.microphoneID)
+                }
+            }
+            Text("Changes apply to the next recording and only affect subshout.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+            if preferredDeviceMissing {
+                Text("Your selected microphone is unavailable. New recordings will use the system default until it reconnects.")
+                    .font(.callout)
+                    .foregroundStyle(.orange)
+            }
+            if let notice = controller.microphoneNotice {
+                Text(notice).font(.callout).foregroundStyle(.orange)
+            }
+            Button("Refresh microphones", action: refreshDevices)
+            Spacer()
+        }
+        .onAppear(perform: refreshDevices)
+        // Raw notification names are stable across SDKs; their Swift symbols
+        // were renamed in newer SDKs and are unavailable on older build hosts.
+        .onReceive(NotificationCenter.default.publisher(
+            for: Notification.Name("AVCaptureDeviceWasConnectedNotification")
+        )) { _ in
+            refreshDevices()
+        }
+        .onReceive(NotificationCenter.default.publisher(
+            for: Notification.Name("AVCaptureDeviceWasDisconnectedNotification")
+        )) { _ in
+            refreshDevices()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            refreshDevices()
+        }
+    }
+
+    private func refreshDevices() {
+        devices = MicrophoneSelection.availableDevices()
+        defaultName = AVCaptureDevice.default(for: .audio)?.localizedName ?? "Unavailable"
+    }
+}
+
 // MARK: - Model
 
 private struct ModelTab: View {
@@ -287,7 +353,7 @@ private struct ModelTab: View {
 private struct VocabularyTab: View {
     @EnvironmentObject var settings: AppSettings
     @State private var draft = ""
-    @State private var savedDraft: String?
+    private var savedDraft: String { settings.vocabulary.joined(separator: "\n") }
     @State private var saveError: String?
 
     private var validation: Result<[String], Error> {
@@ -297,35 +363,59 @@ private struct VocabularyTab: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Custom vocabulary").font(.headline)
-            Text("Boost names and specialist terms. Enter one word or phrase per line. Saved changes apply to the next transcription without restarting or changing the model.")
+            Text("One term per line. Use sub shout => Subshout to boost “sub shout” and replace it after recognition. Save to apply on the next dictation.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
             TextEditor(text: $draft)
                 .font(.system(.body, design: .monospaced))
+                .disableAutocorrection(true)
                 .border(Color.secondary.opacity(0.4))
                 .accessibilityLabel("Custom vocabulary, one word or phrase per line")
-            Text("Up to 128 unique entries, 256 UTF-8 bytes each. Blank lines are ignored; whitespace and case-insensitive duplicates are normalized on save.")
+            Text("128 entries max · 256 UTF-8 bytes each. Import adds to the draft. Export writes the current draft as plain text.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            HStack {
-                switch validation {
+            switch validation {
                 case .success(let entries):
                     Text(savedDraft == draft ? "Saved · \(entries.count) entries" : "\(entries.count) entries")
                         .foregroundStyle(.secondary)
                 case .failure(let error):
                     Text(error.localizedDescription).foregroundStyle(.red)
                 }
+            HStack {
                 Spacer()
-                Button("Save") { save() }
-                    .disabled(!canSave)
+                Button("Import…") { importTerms() }
+                Button("Export…") { exportTerms() }.disabled(!canSave)
+                Button("Save") { save() }.disabled(!canSave || draft == savedDraft)
             }
             .font(.callout)
             if let saveError {
                 Text(saveError).font(.caption).foregroundStyle(.red)
             }
         }
-        .onAppear { draft = settings.vocabulary.joined(separator: "\n") }
+        .onAppear { draft = savedDraft }
         .onChange(of: draft) { _ in saveError = nil }
+    }
+
+    private func importTerms() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.plainText]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            draft = try Vocabulary.importing(url, into: draft)
+            saveError = nil
+        } catch { saveError = error.localizedDescription }
+    }
+
+    private func exportTerms() {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.plainText]
+        panel.nameFieldStringValue = "Subshout Vocabulary.txt"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try Vocabulary.parse(draft).joined(separator: "\n")
+                .write(to: url, atomically: true, encoding: .utf8)
+            saveError = nil
+        } catch { saveError = error.localizedDescription }
     }
 
     private var canSave: Bool {
@@ -337,7 +427,6 @@ private struct VocabularyTab: View {
         do {
             try settings.saveVocabulary(Vocabulary.parse(draft))
             draft = settings.vocabulary.joined(separator: "\n")
-            savedDraft = draft
             saveError = nil
         } catch {
             saveError = error.localizedDescription

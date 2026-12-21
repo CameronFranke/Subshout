@@ -59,6 +59,30 @@ final class VocabularyTests: XCTestCase {
         XCTAssertEqual(AppSettings(defaults: defaults).vocabulary, [])
     }
 
+    func testDictionaryRulesAndBoundaries() throws {
+        let rules = try Vocabulary.parse("sub=>prefix\nsub shout => Subshout\nsubshout => NEXT\ngithub=>GitHub\nprice => $1\\a\nCafé => Shop")
+        for (input, expected) in [
+            ("SUB  shout, sub! Subshout", "Subshout, prefix! NEXT"),
+            ("subway 1sub sub_ github", "subway 1sub sub_ GitHub"),
+            ("price? CAFÉ!", "$1\\a? Shop!"), ("", "")
+        ] { XCTAssertEqual(Vocabulary.apply(rules, to: input), expected) }
+        XCTAssertEqual(Vocabulary.apply(["plain"], to: "Plain"), "Plain")
+        for bad in ["=>word", "word=>", "a=>b=>c", "a=>b\nA=>B"] {
+            XCTAssertThrowsError(try Vocabulary.parse(bad))
+        }
+    }
+
+    func testDictionaryImport() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        try Data("\u{FEFF}sub shout=>Subshout\r\nNAME".utf8).write(to: url)
+        XCTAssertEqual(try Vocabulary.importing(url, into: "Name"), "Name\nsub shout => Subshout")
+        for data in [Data([255]), Data(repeating: 32, count: 65_537), Data("name=>other".utf8)] {
+            try data.write(to: url)
+            XCTAssertThrowsError(try Vocabulary.importing(url, into: "name => Name"))
+        }
+    }
+
     func testTranscribeHeaderOmitsEmptyVocabulary() throws {
         let header = try DaemonClient.transcribeHeader(sampleRate: 16_000, vocabulary: [])
         XCTAssertEqual(Set(header.keys), Set(["type", "sample_rate"]))
@@ -68,7 +92,7 @@ final class VocabularyTests: XCTestCase {
 
     func testTranscribeHeaderEncodesVocabularyAndKeepsPCM() throws {
         let header = try DaemonClient.transcribeHeader(
-            sampleRate: 16_000, vocabulary: [" SubShout ", "subshout", "New York"]
+            sampleRate: 16_000, vocabulary: [" SubShout ", "subshout", "New York=>NYC", "new york => NYC"]
         )
         let pcm = Data([0, 1, 2, 3])
         let frame = try WireProtocol.encodeFrame(header: header, payload: pcm)

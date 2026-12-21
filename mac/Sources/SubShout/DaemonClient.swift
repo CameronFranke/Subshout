@@ -66,7 +66,7 @@ final class DaemonClient {
         var header: [String: Any] = ["type": "transcribe", "sample_rate": sampleRate]
         let normalized = try Vocabulary.normalize(vocabulary)
         if !normalized.isEmpty {
-            header["vocabulary"] = normalized
+            header["vocabulary"] = Vocabulary.boostTerms(normalized)
         }
         return header
     }

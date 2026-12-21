@@ -57,6 +57,12 @@ unified memory for accuracy. Settings also support **hold-to-talk**, custom
 hotkeys, model selection, start/stop sounds, login-item control, and resetting
 the floating level pill position.
 
+Choose an input in **Settings → Microphone**. **System Default** follows your
+Mac's current input; choosing a specific microphone affects only subshout and is
+remembered across launches. Changes apply to the next recording. If the saved
+microphone is disconnected, subshout uses the system default and shows a notice
+in Settings and the menu. Reconnecting it restores the selection on the next take.
+
 ## Custom vocabulary
 
 Open **Settings → Vocabulary**, enter one word or phrase per line, and click
@@ -67,8 +73,16 @@ on-device.
 Use this for names, project names, and specialist terms. Up to 128 unique
 entries are supported, each at most 256 UTF-8 bytes. Blank lines are ignored,
 whitespace is normalized, and case-insensitive duplicates are combined.
-Matching is case-insensitive; output spelling and capitalization still depend
-on the model. This is recognition biasing, not automatic text replacement.
+Plain entries bias recognition without forcing spelling or capitalization.
+For an alias, enter `sub shout => Subshout` or `github => GitHub`. The left
+side is boosted, then matching whole phrases are replaced after recognition,
+ignoring case. The longest match wins at a given position and replacements are
+not applied recursively. Use phrases the model actually transcribes: these
+aren't phonetic instructions, and ambiguous phrases will also be replaced.
+
+**Import** adds entries from a UTF-8 plain text file (up to 64 KB) to the draft;
+review it before saving. **Export** writes the normalized draft in the same
+format. Only import trusted dictionaries: aliases control what gets pasted.
 
 Vocabulary uses beam decoding and can increase transcription time or favor an
 incorrect term. Keep the list focused. To return to the original fast decoding,
