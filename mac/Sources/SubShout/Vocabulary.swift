@@ -6,8 +6,35 @@ enum Vocabulary {
     static let maximumEntries = 128
     static let maximumPhraseBytes = 256
 
+    /// Keep the text-file syntax at the storage boundary, not in editable fields.
+    struct Row: Identifiable, Equatable {
+        let id = UUID()
+        var heard: String
+        var replacement: String
+
+        init(_ entry: String = "") {
+            let parts = entry.components(separatedBy: " => ")
+            heard = parts[0]
+            replacement = parts.count == 2 ? parts[1] : ""
+        }
+    }
+
+    static func entries(from rows: [Row]) throws -> [String] {
+        let lines = try rows.enumerated().map { index, row in
+            guard !row.heard.contains("=>"), !row.replacement.contains("=>") else {
+                throw ValidationError.reservedSeparator(index + 1)
+            }
+            let heard = row.heard.trimmingCharacters(in: .whitespacesAndNewlines)
+            let replacement = row.replacement.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !heard.isEmpty else { throw ValidationError.emptyPhrase(index + 1) }
+            return replacement.isEmpty ? heard : "\(heard) => \(replacement)"
+        }
+        return try normalize(lines)
+    }
+
     enum ValidationError: LocalizedError, Equatable {
         case emptyPhrase(Int)
+        case reservedSeparator(Int)
         case controlCharacter(Int)
         case invalidRule(Int)
         case conflictingRule(Int)
@@ -18,7 +45,9 @@ enum Vocabulary {
         var errorDescription: String? {
             switch self {
             case .emptyPhrase(let position):
-                return "Entry \(position) is empty."
+                return "Enter a word or phrase in row \(position)."
+            case .reservedSeparator(let position):
+                return "Row \(position): use the two fields instead of typing =>."
             case .controlCharacter(let position):
                 return "Entry \(position) contains a non-whitespace control character."
             case .invalidRule(let position):

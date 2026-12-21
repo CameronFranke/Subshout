@@ -65,7 +65,10 @@ struct CorrectionsSheet: View {
             if let error { Text(error).foregroundStyle(.red).font(.callout) }
             List(settings.corrections, id: \.rule) { item in
                 HStack {
-                    Text(item.rule).lineLimit(2).help(item.rule)
+                    let pair = Vocabulary.Row(item.rule)
+                    Text(pair.heard).lineLimit(2).help(pair.heard)
+                    Image(systemName: "arrow.right").foregroundStyle(.secondary)
+                    Text(pair.replacement).lineLimit(2).help(pair.replacement)
                     Spacer()
                     if item.repeated {
                         Button("Add to vocabulary") { attempt { try settings.approveCorrection(item) } }
