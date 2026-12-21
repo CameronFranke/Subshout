@@ -446,20 +446,18 @@ struct PillView: View {
                 .fill(
                     LinearGradient(
                         colors: [
-                            Color.white.opacity(0.30),
-                            Color.white.opacity(0.12),
-                            Color.black.opacity(0.12),
+                            Color.black.opacity(0.60),
+                            Color.black.opacity(0.70),
                         ],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     )
                 )
-                .blendMode(.overlay)
 
             Capsule(style: .continuous)
                 .fill(
                     RadialGradient(
-                        colors: [Color.white.opacity(0.28), Color.clear],
+                        colors: [Color.white.opacity(0.10), Color.clear],
                         center: .topLeading,
                         startRadius: 0,
                         endRadius: 210
