@@ -41,6 +41,39 @@ final class AppSettings: ObservableObject {
         vocabulary = try Vocabulary.normalize(entries)
     }
 
+    @Published private(set) var corrections: [Correction] {
+        didSet {
+            if corrections.isEmpty {
+                defaults.removeObject(forKey: Keys.corrections)
+            } else {
+                defaults.set(try? JSONEncoder().encode(corrections), forKey: Keys.corrections)
+            }
+        }
+    }
+
+    func rememberCorrection(_ heard: String, as spelling: String, in recognition: Recognition) throws {
+        let rule = try Vocabulary.normalize(["\(heard) => \(spelling)"])[0]
+        guard Vocabulary.apply([rule], to: recognition.text) != recognition.text else {
+            throw CorrectionError.noChange
+        }
+        let updated = try Vocabulary.normalize(vocabulary + [rule])
+        guard updated != vocabulary else { throw CorrectionError.alreadySaved }
+        let previous = corrections.first { $0.matches(rule) }
+        guard previous?.lastTake != recognition.id else { throw CorrectionError.sameTake }
+        let correction = Correction(rule: rule, lastTake: recognition.id, repeated: previous != nil)
+        corrections = [correction] + corrections.filter { !$0.matches(rule) }.prefix(31)
+    }
+
+    func approveCorrection(_ correction: Correction) throws {
+        guard correction.repeated, corrections.contains(correction) else { return }
+        try saveVocabulary(vocabulary + [correction.rule])
+        forgetCorrection(correction)
+    }
+
+    func forgetCorrection(_ correction: Correction) {
+        corrections.removeAll { $0 == correction }
+    }
+
     @Published var triggerMode: TriggerMode {
         didSet { defaults.set(triggerMode.rawValue, forKey: Keys.triggerMode) }
     }
@@ -76,6 +109,7 @@ final class AppSettings: ObservableObject {
         static let microphoneID = "subshout.microphoneID"
         static let modelID = "subshout.modelID"
         static let vocabulary = "subshout.vocabulary"
+        static let corrections = "subshout.corrections"
         static let triggerMode = "subshout.triggerMode"
         static let soundsEnabled = "subshout.soundsEnabled"
         static let trigger = "subshout.trigger"
@@ -84,6 +118,9 @@ final class AppSettings: ObservableObject {
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         self.vocabulary = defaults.stringArray(forKey: Keys.vocabulary) ?? []
+        self.corrections = defaults.data(forKey: Keys.corrections).flatMap {
+            try? JSONDecoder().decode([Correction].self, from: $0)
+        } ?? []
         self.microphoneID = defaults.string(forKey: Keys.microphoneID) ?? ""
         self.modelID = defaults.string(forKey: Keys.modelID)
             ?? "mlx-community/parakeet-tdt_ctc-110m"

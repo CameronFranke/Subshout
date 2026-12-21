@@ -99,6 +99,52 @@ final class VocabularyTests: XCTestCase {
         }
     }
 
+    func testRememberedCorrectionsRequireTwoTakesAndApproval() throws {
+        let suite = "subshout.tests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var settings = AppSettings(defaults: defaults)
+        let first = Recognition(text: "private context sub shout!")
+        for (heard, spelling) in [("shou", "show"), ("sub", "sub"), ("missing", "new"), ("sub", "a=>b")] {
+            XCTAssertThrowsError(try settings.rememberCorrection(heard, as: spelling, in: first))
+        }
+        XCTAssertEqual(settings.corrections, [])
+        try settings.rememberCorrection("sub shout", as: "Subshout", in: first)
+        settings = AppSettings(defaults: defaults)
+        let pending = try XCTUnwrap(settings.corrections.first)
+        XCTAssertEqual(settings.corrections, [Correction(rule: "sub shout => Subshout", lastTake: first.id, repeated: false)])
+        XCTAssertThrowsError(try settings.rememberCorrection("SUB shout", as: "Subshout", in: first))
+        try settings.approveCorrection(pending)
+        XCTAssertEqual(settings.vocabulary, [])
+        let second = Recognition(text: first.text)
+        try settings.rememberCorrection("SUB  shout", as: "Subshout", in: second)
+        let suggestion = try XCTUnwrap(settings.corrections.first)
+        XCTAssertTrue(suggestion.repeated)
+        XCTAssertEqual(settings.vocabulary, [])
+        try settings.saveVocabulary(["sub shout => Other"])
+        XCTAssertThrowsError(try settings.approveCorrection(suggestion))
+        XCTAssertEqual(settings.corrections, [suggestion])
+        try settings.saveVocabulary([])
+        try settings.approveCorrection(suggestion)
+        settings = AppSettings(defaults: defaults)
+        XCTAssertEqual(Vocabulary.apply(settings.vocabulary, to: second.text), "private context Subshout!")
+        XCTAssertEqual(settings.corrections, [])
+        XCTAssertThrowsError(try settings.rememberCorrection("sub shout", as: "Subshout", in: second))
+    }
+
+    func testCorrectionHistoryIsBoundedAndForgettable() throws {
+        let suite = "subshout.tests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = AppSettings(defaults: defaults)
+        for i in 0...32 {
+            try settings.rememberCorrection("term \(i)", as: "Term\(i)", in: Recognition(text: "term \(i)"))
+        }
+        XCTAssertEqual(settings.corrections.map(\.rule), (1...32).reversed().map { "term \($0) => Term\($0)" })
+        for item in settings.corrections { settings.forgetCorrection(item) }
+        XCTAssertEqual(AppSettings(defaults: defaults).corrections, [])
+    }
+
     func testTranscribeHeaderOmitsEmptyVocabulary() throws {
         let header = try DaemonClient.transcribeHeader(sampleRate: 16_000, vocabulary: [])
         XCTAssertEqual(Set(header.keys), Set(["type", "sample_rate"]))

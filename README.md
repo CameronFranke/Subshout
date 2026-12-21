@@ -90,6 +90,21 @@ Vocabulary uses beam decoding and can increase transcription time or favor an
 incorrect term. Keep the list focused. To return to the original fast decoding,
 clear the list and click **Save**.
 
+### Learn from corrections
+
+After dictating, open **Settings → Vocabulary → Corrections** (save any pending
+vocabulary edits first). Enter a phrase from the last recognition, before
+aliases, and its preferred spelling. Click **Remember**. After the same pair
+is submitted for two different dictations, **Add to vocabulary** becomes
+available. Only that button enables the alias for future dictation. This does
+not edit text already pasted or monitor typing in other apps.
+
+The latest recognition stays in memory until the next result or app exit.
+Subshout saves up to 32 explicitly submitted pairs and their repeat metadata
+locally, newest first. Use **Forget** to remove a pending pair. Pending pairs
+are not exported. Manage approved aliases in the vocabulary editor. No audio
+or full transcript history is saved by this feature.
+
 ## Permissions
 
 macOS asks for three permissions:
