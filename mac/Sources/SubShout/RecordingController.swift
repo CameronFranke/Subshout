@@ -239,21 +239,26 @@ final class RecordingController: ObservableObject {
         // stopped recording.  If yes, only copy — we don't want ⌘V to land
         // in our own Settings window.
         let weAreFront = NSApp.isActive
+        // Value snapshot: later settings edits apply only to later requests.
+        let vocabulary = settings.vocabulary
 
         Task { [weak self, client = daemonClient] in
             do {
                 self?.log.info("sending transcription request: bytes=\(pcm.count, privacy: .public)")
-                let result = try await client.transcribe(pcm: pcm, sampleRate: 16_000)
+                let result = try await client.transcribe(
+                    pcm: pcm, sampleRate: 16_000, vocabulary: vocabulary
+                )
                 await MainActor.run {
                     guard let self = self else { return }
-                    self.lastTranscript = result.text
+                    let text = Vocabulary.apply(vocabulary, to: result.text)
+                    self.lastTranscript = text
                     self.state = .idle
-                    if !result.text.isEmpty {
+                    if !text.isEmpty {
                         if weAreFront {
-                            Pasteboard.copy(result.text)
+                            Pasteboard.copy(text)
                             self.log.info("active app is subshout; copy-only")
                         } else {
-                            Pasteboard.copyAndPaste(result.text)
+                            Pasteboard.copyAndPaste(text)
                         }
                     }
                     self.log.info(

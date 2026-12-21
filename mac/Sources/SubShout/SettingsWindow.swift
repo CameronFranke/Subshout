@@ -1,8 +1,8 @@
 import AppKit
 import AVFoundation
 import SwiftUI
+import UniformTypeIdentifiers
 
-/// SwiftUI Settings UI. Tabs: Hotkey, Microphone, Model, Sounds, About.
 struct SettingsView: View {
     @EnvironmentObject var controller: RecordingController
     @ObservedObject private var settings: AppSettings
@@ -20,6 +20,8 @@ struct SettingsView: View {
                 .environmentObject(settings)
                 .environmentObject(controller)
             ModelTab().tabItem { Label("Model", systemImage: "cpu") }
+                .environmentObject(settings)
+            VocabularyTab().tabItem { Label("Vocabulary", systemImage: "text.book.closed") }
                 .environmentObject(settings)
             SoundsTab().tabItem { Label("Sounds", systemImage: "speaker.wave.2") }
                 .environmentObject(settings)
@@ -342,6 +344,135 @@ private struct ModelTab: View {
                 .foregroundStyle(.secondary)
 
             Spacer()
+        }
+    }
+}
+
+// MARK: - Vocabulary
+
+private struct VocabularyTab: View {
+    @EnvironmentObject var settings: AppSettings
+    @State private var rows: [Vocabulary.Row] = AppSettings.shared.vocabulary.map(Vocabulary.Row.init)
+    @FocusState private var focusedRow: UUID?
+    private var hasChanges: Bool { (try? validation.get()) != settings.vocabulary }
+    @State private var saveError: String?
+
+    private var validation: Result<[String], Error> {
+        Result { try Vocabulary.entries(from: rows) }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Custom vocabulary").font(.headline)
+                Spacer()
+                Button { addRow() } label: { Label("Add entry", systemImage: "plus") }
+                    .disabled(rows.count >= Vocabulary.maximumEntries || !canSave)
+            }
+            Text("Leave the replacement blank to favor a term without changing its spelling.")
+                .font(.callout).foregroundStyle(.secondary)
+            VStack(spacing: 0) {
+                HStack(spacing: 8) {
+                    Text("Heard as").frame(maxWidth: .infinity, alignment: .leading)
+                    Text("Replace with").frame(maxWidth: .infinity, alignment: .leading)
+                    Spacer().frame(width: 22)
+                }
+                .font(.subheadline.weight(.medium)).padding(8)
+                .background(Color.secondary.opacity(0.08))
+                Divider()
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(spacing: 8) {
+                            ForEach($rows) { $row in
+                                let id = row.id
+                                HStack(spacing: 8) {
+                                    TextField("e.g. sub shout", text: $row.heard)
+                                        .accessibilityLabel("Heard as")
+                                        .focused($focusedRow, equals: id)
+                                    TextField("e.g. Subshout", text: $row.replacement)
+                                        .accessibilityLabel("Replace with, optional")
+                                    Button { rows.removeAll { $0.id == id } } label: {
+                                        Image(systemName: "minus.circle").frame(width: 22)
+                                    }.buttonStyle(.plain).help("Remove entry").accessibilityLabel("Remove entry")
+                                }.id(id)
+                            }
+                            if rows.isEmpty {
+                                Button("Add your first entry") { addRow() }.buttonStyle(.link).padding(.top, 28)
+                            }
+                        }.padding(8)
+                    }
+                    .onChange(of: focusedRow) { id in
+                        if let id { proxy.scrollTo(id) }
+                    }
+                }
+            }
+            .disableAutocorrection(true)
+            .background(Color(nsColor: .controlBackgroundColor))
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.secondary.opacity(0.3)))
+            switch validation {
+            case .success(let entries):
+                Text("\(entries.count) of \(Vocabulary.maximumEntries) entries · \(hasChanges ? "Unsaved changes" : "Saved")")
+                    .font(.caption).foregroundStyle(.secondary)
+            case .failure(let error):
+                Text(error.localizedDescription).font(.caption).foregroundStyle(.red)
+            }
+            HStack {
+                Spacer()
+                Button("Import…") { importTerms() }.disabled(!canSave).help("Add entries from a text file")
+                Button("Export…") { exportTerms() }.disabled(!canSave).help("Export the current draft")
+                Button("Save") { save() }.disabled(!canSave || !hasChanges).buttonStyle(.borderedProminent)
+            }
+            .font(.callout)
+            if let saveError {
+                Text(saveError).font(.caption).foregroundStyle(.red)
+            }
+        }
+        .onChange(of: rows) { _ in saveError = nil }
+    }
+
+    private func addRow() {
+        let row = Vocabulary.Row()
+        rows.append(row)
+        focusedRow = row.id
+    }
+
+    private func importTerms() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.plainText]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let draft = try validation.get().joined(separator: "\n")
+            let imported = try Vocabulary.importing(url, into: draft)
+            rows = try Vocabulary.parse(imported).map(Vocabulary.Row.init)
+            saveError = nil
+        } catch { saveError = error.localizedDescription }
+    }
+
+    private func exportTerms() {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.plainText]
+        panel.nameFieldStringValue = "Subshout Vocabulary.txt"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try validation.get().joined(separator: "\n")
+                .write(to: url, atomically: true, encoding: .utf8)
+            saveError = nil
+        } catch { saveError = error.localizedDescription }
+    }
+
+    private var canSave: Bool {
+        if case .success = validation { return true }
+        return false
+    }
+
+    private func save() {
+        do {
+            try settings.saveVocabulary(validation.get())
+            rows = settings.vocabulary.map(Vocabulary.Row.init)
+            saveError = nil
+        } catch {
+            saveError = error.localizedDescription
         }
     }
 }

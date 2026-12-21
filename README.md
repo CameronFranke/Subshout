@@ -63,6 +63,33 @@ remembered across launches. Changes apply to the next recording. If the saved
 microphone is disconnected, subshout uses the system default and shows a notice
 in Settings and the menu. Reconnecting it restores the selection on the next take.
 
+## Custom vocabulary
+
+In **Settings → Vocabulary**, click **Add entry**. Enter a word or phrase in
+**Heard as**, optionally fill **Replace with**, then click **Save**. Use the
+minus button to remove a row. Saved terms are favored starting with the next
+transcription; no model change or daemon restart is needed. Everything stays
+on-device.
+
+Use this for names, project names, and specialist terms. Up to 128 unique
+entries are supported, each at most 256 UTF-8 bytes in the exported format.
+Whitespace is normalized and duplicate entries are combined. A blank replacement
+favors the term without forcing spelling or capitalization. For an alias,
+enter `sub shout` on the left and `Subshout` on the right. The left
+side is boosted, then matching whole phrases are replaced after recognition,
+ignoring case. The longest match wins at a given position and replacements are
+not applied recursively. Use phrases the model actually transcribes: these
+aren't phonetic instructions, and ambiguous phrases will also be replaced.
+
+**Import** adds entries from a UTF-8 plain text file (up to 64 KB) to the draft;
+review it before saving. **Export** writes the normalized draft in the same
+format: one term per line, or `sub shout => Subshout` for an alias. Only
+import trusted dictionaries: aliases control what gets pasted.
+
+Vocabulary uses beam decoding and can increase transcription time or favor an
+incorrect term. Keep the list focused. To return to the original fast decoding,
+clear the list and click **Save**.
+
 ## Permissions
 
 macOS asks for three permissions:
