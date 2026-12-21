@@ -72,6 +72,22 @@ final class VocabularyTests: XCTestCase {
         }
     }
 
+    func testEditableRowsRoundTripAndValidate() throws {
+        let entries = ["Plain", "sub shout => Subshout"]
+        var rows = entries.map(Vocabulary.Row.init)
+        XCTAssertEqual(rows.map { [$0.heard, $0.replacement] }, [["Plain", ""], ["sub shout", "Subshout"]])
+        XCTAssertEqual(try Vocabulary.entries(from: rows), entries)
+        rows[0].replacement = " Plain Text "
+        rows[1].replacement = "  "
+        XCTAssertEqual(try Vocabulary.entries(from: rows), ["Plain => Plain Text", "sub shout"])
+        for (heard, written) in [("", ""), (" ", "Name"), ("a=>b", ""), ("a", "b=>c"), ("plain", "Other")] {
+            rows[1].heard = heard
+            rows[1].replacement = written
+            XCTAssertThrowsError(try Vocabulary.entries(from: rows))
+        }
+        XCTAssertEqual(try Vocabulary.entries(from: []), [])
+    }
+
     func testDictionaryImport() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: url) }

@@ -352,48 +352,89 @@ private struct ModelTab: View {
 
 private struct VocabularyTab: View {
     @EnvironmentObject var settings: AppSettings
-    @State private var draft = ""
-    private var savedDraft: String { settings.vocabulary.joined(separator: "\n") }
+    @State private var rows: [Vocabulary.Row] = AppSettings.shared.vocabulary.map(Vocabulary.Row.init)
+    @FocusState private var focusedRow: UUID?
+    private var hasChanges: Bool { (try? validation.get()) != settings.vocabulary }
     @State private var saveError: String?
 
     private var validation: Result<[String], Error> {
-        Result { try Vocabulary.parse(draft) }
+        Result { try Vocabulary.entries(from: rows) }
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Custom vocabulary").font(.headline)
-            Text("One term per line. Use sub shout => Subshout to boost “sub shout” and replace it after recognition. Save to apply on the next dictation.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-            TextEditor(text: $draft)
-                .font(.system(.body, design: .monospaced))
-                .disableAutocorrection(true)
-                .border(Color.secondary.opacity(0.4))
-                .accessibilityLabel("Custom vocabulary, one word or phrase per line")
-            Text("128 entries max · 256 UTF-8 bytes each. Import adds to the draft. Export writes the current draft as plain text.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            switch validation {
-                case .success(let entries):
-                    Text(savedDraft == draft ? "Saved · \(entries.count) entries" : "\(entries.count) entries")
-                        .foregroundStyle(.secondary)
-                case .failure(let error):
-                    Text(error.localizedDescription).foregroundStyle(.red)
+            HStack {
+                Text("Custom vocabulary").font(.headline)
+                Spacer()
+                Button { addRow() } label: { Label("Add entry", systemImage: "plus") }
+                    .disabled(rows.count >= Vocabulary.maximumEntries || !canSave)
+            }
+            Text("Leave the replacement blank to favor a term without changing its spelling.")
+                .font(.callout).foregroundStyle(.secondary)
+            VStack(spacing: 0) {
+                HStack(spacing: 8) {
+                    Text("Heard as").frame(maxWidth: .infinity, alignment: .leading)
+                    Text("Replace with").frame(maxWidth: .infinity, alignment: .leading)
+                    Spacer().frame(width: 22)
                 }
+                .font(.subheadline.weight(.medium)).padding(8)
+                .background(Color.secondary.opacity(0.08))
+                Divider()
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(spacing: 8) {
+                            ForEach($rows) { $row in
+                                let id = row.id
+                                HStack(spacing: 8) {
+                                    TextField("e.g. sub shout", text: $row.heard)
+                                        .accessibilityLabel("Heard as")
+                                        .focused($focusedRow, equals: id)
+                                    TextField("e.g. Subshout", text: $row.replacement)
+                                        .accessibilityLabel("Replace with, optional")
+                                    Button { rows.removeAll { $0.id == id } } label: {
+                                        Image(systemName: "minus.circle").frame(width: 22)
+                                    }.buttonStyle(.plain).help("Remove entry").accessibilityLabel("Remove entry")
+                                }.id(id)
+                            }
+                            if rows.isEmpty {
+                                Button("Add your first entry") { addRow() }.buttonStyle(.link).padding(.top, 28)
+                            }
+                        }.padding(8)
+                    }
+                    .onChange(of: focusedRow) { id in
+                        if let id { proxy.scrollTo(id) }
+                    }
+                }
+            }
+            .disableAutocorrection(true)
+            .background(Color(nsColor: .controlBackgroundColor))
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.secondary.opacity(0.3)))
+            switch validation {
+            case .success(let entries):
+                Text("\(entries.count) of \(Vocabulary.maximumEntries) entries · \(hasChanges ? "Unsaved changes" : "Saved")")
+                    .font(.caption).foregroundStyle(.secondary)
+            case .failure(let error):
+                Text(error.localizedDescription).font(.caption).foregroundStyle(.red)
+            }
             HStack {
                 Spacer()
-                Button("Import…") { importTerms() }
-                Button("Export…") { exportTerms() }.disabled(!canSave)
-                Button("Save") { save() }.disabled(!canSave || draft == savedDraft)
+                Button("Import…") { importTerms() }.disabled(!canSave).help("Add entries from a text file")
+                Button("Export…") { exportTerms() }.disabled(!canSave).help("Export the current draft")
+                Button("Save") { save() }.disabled(!canSave || !hasChanges).buttonStyle(.borderedProminent)
             }
             .font(.callout)
             if let saveError {
                 Text(saveError).font(.caption).foregroundStyle(.red)
             }
         }
-        .onAppear { draft = savedDraft }
-        .onChange(of: draft) { _ in saveError = nil }
+        .onChange(of: rows) { _ in saveError = nil }
+    }
+
+    private func addRow() {
+        let row = Vocabulary.Row()
+        rows.append(row)
+        focusedRow = row.id
     }
 
     private func importTerms() {
@@ -401,7 +442,9 @@ private struct VocabularyTab: View {
         panel.allowedContentTypes = [.plainText]
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
-            draft = try Vocabulary.importing(url, into: draft)
+            let draft = try validation.get().joined(separator: "\n")
+            let imported = try Vocabulary.importing(url, into: draft)
+            rows = try Vocabulary.parse(imported).map(Vocabulary.Row.init)
             saveError = nil
         } catch { saveError = error.localizedDescription }
     }
@@ -412,7 +455,7 @@ private struct VocabularyTab: View {
         panel.nameFieldStringValue = "Subshout Vocabulary.txt"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
-            try Vocabulary.parse(draft).joined(separator: "\n")
+            try validation.get().joined(separator: "\n")
                 .write(to: url, atomically: true, encoding: .utf8)
             saveError = nil
         } catch { saveError = error.localizedDescription }
@@ -425,8 +468,8 @@ private struct VocabularyTab: View {
 
     private func save() {
         do {
-            try settings.saveVocabulary(Vocabulary.parse(draft))
-            draft = settings.vocabulary.joined(separator: "\n")
+            try settings.saveVocabulary(validation.get())
+            rows = settings.vocabulary.map(Vocabulary.Row.init)
             saveError = nil
         } catch {
             saveError = error.localizedDescription
