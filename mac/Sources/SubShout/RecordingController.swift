@@ -23,7 +23,8 @@ final class RecordingController: ObservableObject {
     }
 
     @Published private(set) var state: State = .idle
-    @Published private(set) var lastTranscript: String = ""
+    // Only the latest raw recognition is available for explicit corrections.
+    @Published private(set) var lastRecognition: Recognition?
     @Published private(set) var microphoneNotice: String?
     @Published private(set) var daemonReady: Bool = false
 
@@ -251,7 +252,7 @@ final class RecordingController: ObservableObject {
                 await MainActor.run {
                     guard let self = self else { return }
                     let text = Vocabulary.apply(vocabulary, to: result.text)
-                    self.lastTranscript = text
+                    self.lastRecognition = result.text.isEmpty ? nil : Recognition(text: result.text)
                     self.state = .idle
                     if !text.isEmpty {
                         if weAreFront {

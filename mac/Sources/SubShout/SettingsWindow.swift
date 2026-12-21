@@ -23,6 +23,7 @@ struct SettingsView: View {
                 .environmentObject(settings)
             VocabularyTab().tabItem { Label("Vocabulary", systemImage: "text.book.closed") }
                 .environmentObject(settings)
+                .environmentObject(controller)
             SoundsTab().tabItem { Label("Sounds", systemImage: "speaker.wave.2") }
                 .environmentObject(settings)
             AboutTab().tabItem { Label("About", systemImage: "info.circle") }
@@ -353,6 +354,7 @@ private struct ModelTab: View {
 private struct VocabularyTab: View {
     @EnvironmentObject var settings: AppSettings
     @State private var draft = ""
+    @State private var showingCorrections = false
     private var savedDraft: String { settings.vocabulary.joined(separator: "\n") }
     @State private var saveError: String?
 
@@ -382,6 +384,9 @@ private struct VocabularyTab: View {
                     Text(error.localizedDescription).foregroundStyle(.red)
                 }
             HStack {
+                Button("Corrections…") { showingCorrections = true }
+                    .disabled(draft != savedDraft)
+                    .help("Save your vocabulary edits before reviewing corrections.")
                 Spacer()
                 Button("Import…") { importTerms() }
                 Button("Export…") { exportTerms() }.disabled(!canSave)
@@ -391,6 +396,9 @@ private struct VocabularyTab: View {
             if let saveError {
                 Text(saveError).font(.caption).foregroundStyle(.red)
             }
+        }
+        .sheet(isPresented: $showingCorrections, onDismiss: { draft = savedDraft }) {
+            CorrectionsSheet()
         }
         .onAppear { draft = savedDraft }
         .onChange(of: draft) { _ in saveError = nil }
